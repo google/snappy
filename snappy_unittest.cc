@@ -1014,6 +1014,27 @@ TEST(Snappy, LiteralLengthU32Overflow) {
                                                compressed.size()));
 }
 
+// A literal that runs past the declared length must not make
+// UncompressAsMuchAsPossible report more bytes than it added to the sink.
+TEST(Snappy, UncompressAsMuchAsPossibleLiteralOverrun) {
+  for (uint32_t length : {2u, 1000u, 100000u}) {
+    std::string compressed;
+    Varint::Append32(&compressed, length);
+    AppendLiteral(&compressed, std::string(length - 1, 'x'));
+    AppendLiteral(&compressed, "yz");
+
+    std::string uncompressed(length, '\0');
+    snappy::UncheckedByteArraySink sink(string_as_array(&uncompressed));
+    snappy::ByteArraySource source(compressed.data(), compressed.size());
+    const size_t produced =
+        snappy::UncompressAsMuchAsPossible(&source, &sink);
+    EXPECT_EQ(static_cast<size_t>(sink.CurrentDestination() -
+                                  string_as_array(&uncompressed)),
+              produced);
+    EXPECT_LE(produced, length);
+  }
+}
+
 int TestFindMatchLength(const char* s1, const char *s2, unsigned length) {
   uint64_t data;
   std::pair<size_t, bool> p =
