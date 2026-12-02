@@ -2669,14 +2669,15 @@ bool SnappyScatteredWriter<Allocator>::SlowAppend(const char* ip, size_t len) {
     std::memcpy(op_ptr_, ip, avail);
     op_ptr_ += avail;
     assert(op_limit_ - op_ptr_ == 0);
-    full_size_ += (op_ptr_ - op_base_);
     len -= avail;
     ip += avail;
 
-    // Bounds check
-    if (full_size_ + len > expected_) return false;
+    // Bounds check. Size() still counts the full block via op_ptr_, so only
+    // move it into full_size_ once it is replaced below.
+    if (Size() + len > expected_) return false;
 
     // Make new block
+    full_size_ += (op_ptr_ - op_base_);
     size_t bsize = std::min<size_t>(kBlockSize, expected_ - full_size_);
     op_base_ = allocator_.Allocate(bsize);
     op_ptr_ = op_base_;
