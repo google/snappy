@@ -61,7 +61,9 @@ class WorkingMemory;
     // **EXPERIMENTAL** for the time being. It might happen that we decide to
     // fall back to level 1 in the future.
     // Levels 3+ are currently not supported. We plan to support levels up to
-    // 9 in the future.
+    // 9 in the future. Compressing with a level outside
+    // [MinCompressionLevel(), MaxCompressionLevel()] writes nothing and
+    // returns zero.
     // If you played with other compression algorithms, level 1 is equivalent to
     // fast mode (level 1) of LZ4, level 2 is equivalent to LZ4's level 2 mode
     // and compresses somewhere around zstd:-3 and zstd:-2 but generally with

@@ -648,6 +648,56 @@ TEST(Snappy, CompressionContextStaticWorkspace) {
   EXPECT_EQ(a, b);
 }
 
+// Counts the bytes handed to the sink without keeping them.
+class ByteCountingSink : public Sink {
+ public:
+  void Append(const char* data, size_t n) override {
+    // TODO: Switch to [[maybe_unused]] when we can assume C++17.
+    (void)data;
+
+    total_ += n;
+  }
+
+  size_t total() const { return total_; }
+
+ private:
+  size_t total_ = 0;
+};
+
+TEST(Snappy, RefusesUnsupportedCompressionLevel) {
+  const std::string input(4 * 1024, 'a');
+
+  const int unsupported[] = {CompressionOptions::MinCompressionLevel() - 1,
+                             CompressionOptions::MaxCompressionLevel() + 1,
+                             CompressionOptions::MaxCompressionLevel() + 100};
+  for (int level : unsupported) {
+    ByteArraySource source(input.data(), input.size());
+    ByteCountingSink sink;
+    EXPECT_EQ(0u, Compress(&source, &sink, CompressionOptions{level}))
+        << "level=" << level;
+    EXPECT_EQ(0u, sink.total()) << "level=" << level;
+
+    std::string compressed(MaxCompressedLength(input.size()), '\0');
+    size_t compressed_length = 1;
+    RawCompress(input.data(), input.size(), &compressed[0], &compressed_length,
+                CompressionOptions{level});
+    EXPECT_EQ(0u, compressed_length) << "level=" << level;
+  }
+
+  // The supported levels still round-trip.
+  for (int level = CompressionOptions::MinCompressionLevel();
+       level <= CompressionOptions::MaxCompressionLevel(); ++level) {
+    std::string compressed;
+    EXPECT_GT(Compress(input.data(), input.size(), &compressed,
+                       CompressionOptions{level}),
+              0u)
+        << "level=" << level;
+    std::string uncompressed;
+    EXPECT_TRUE(Uncompress(compressed, &uncompressed)) << "level=" << level;
+    EXPECT_EQ(input, uncompressed) << "level=" << level;
+  }
+}
+
 // An input of 2^32 bytes or more cannot be expressed by the stream format and
 // must be refused rather than compressed under a truncated length.
 #if SIZE_MAX > 0xFFFFFFFFu
