@@ -68,6 +68,9 @@
 #include <arm_acle.h>
 #endif
 
+#if defined(__x86_64__)
+#include <emmintrin.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -1289,6 +1292,21 @@ void MemCopy64(char* dst, const void* src, size_t size) {
     remaining_bytes -= vl;
   }
 
+#elif defined(__x86_64__)
+  // GCC may emit a call to memmove for each 32-byte copy. Load both halves
+  // before storing to preserve memmove semantics when the regions overlap.
+  auto copy32 = [](char* dest, const void* source) {
+    const auto* p = static_cast<const __m128i*>(source);
+    const auto a = _mm_loadu_si128(p);
+    const auto b = _mm_loadu_si128(p + 1);
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dest), a);
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dest + 16), b);
+  };
+  copy32(dst, src);
+  if (SNAPPY_PREDICT_FALSE(size > kShortMemCopy)) {
+    copy32(dst + kShortMemCopy,
+           static_cast<const uint8_t*>(src) + kShortMemCopy);
+  }
 #else
   std::memmove(dst, src, kShortMemCopy);
   // Profiling shows that nearly all copies are short.
