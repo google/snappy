@@ -1355,7 +1355,8 @@ inline size_t AdvanceToNextTagX86Optimized(const uint8_t** ip_p, size_t* tag) {
   size_t literal_len = *tag >> 2;
   size_t tag_type = *tag;
   bool is_literal;
-#if defined(__GCC_ASM_FLAG_OUTPUTS__) && defined(__x86_64__)
+#if defined(__GCC_ASM_FLAG_OUTPUTS__) && defined(__x86_64__) && \
+    defined(__clang__)
   // TODO clang misses the fact that the (c & 3) already correctly
   // sets the zero flag.
   asm("and $3, %k[tag_type]\n\t"
@@ -1376,7 +1377,14 @@ inline size_t AdvanceToNextTagX86Optimized(const uint8_t** ip_p, size_t* tag) {
   *tag = is_literal ? tag_literal : tag_copy;
   const uint8_t* ip_copy = ip + 1 + tag_type;
   const uint8_t* ip_literal = ip + 2 + literal_len;
+#if defined(__GNUC__) && !defined(__clang__) && defined(__x86_64__)
+  // Prevent GCC from merging the two selections into a conditional branch.
+  // The empty asm leaves tag_type unchanged but forces a separate comparison.
+  asm("" : "+r"(tag_type));
+  ip = tag_type == 0 ? ip_literal : ip_copy;
+#else
   ip = is_literal ? ip_literal : ip_copy;
+#endif
 #if defined(__GNUC__) && defined(__x86_64__)
   // TODO Clang is "optimizing" zero-extension (a totally free
   // operation) this means that after the cmov of tag, it emits another movzb
