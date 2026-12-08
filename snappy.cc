@@ -1890,7 +1890,11 @@ size_t Compress(Source* reader, Sink* writer) {
 static size_t InternalCompress(Source* reader, Sink* writer,
                                CompressionOptions options,
                                internal::WorkingMemory* wmem) {
-  assert(options.level == 1 || options.level == 2);
+  // Levels outside the supported range have no implementation to dispatch to.
+  if (options.level < CompressionOptions::MinCompressionLevel() ||
+      options.level > CompressionOptions::MaxCompressionLevel()) {
+    return 0;
+  }
   size_t written = 0;
   size_t N = reader->Available();
   // The uncompressed length is a 32-bit varint in the stream format.
