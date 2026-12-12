@@ -1595,6 +1595,17 @@ class SnappyDecompressor {
         ip_limit_ - std::min<ptrdiff_t>(ip_limit_ - ip, kMaximumTagLength - 1);
   }
 
+  // Source::Peek() is allowed to hand back a region that extends past
+  // Source::Available(), for instance when the source is a view on a
+  // substring of a larger buffer, and Source::Skip() requires
+  // n <= Available(). Only the available bytes belong to this stream, so
+  // every peek the decompressor makes is capped at that count.
+  const char* PeekAvailable(size_t* len) {
+    const char* ip = reader_->Peek(len);
+    *len = std::min(*len, reader_->Available());
+    return ip;
+  }
+
  public:
   explicit SnappyDecompressor(Source* reader)
       : reader_(reader), ip_(NULL), ip_limit_(NULL), peeked_(0), eof_(false) {}
@@ -1618,7 +1629,7 @@ class SnappyDecompressor {
     while (true) {
       if (shift >= 32) return false;
       size_t n;
-      const char* ip = reader_->Peek(&n);
+      const char* ip = PeekAvailable(&n);
       if (n == 0) return false;
       const unsigned char c = *(reinterpret_cast<const unsigned char*>(ip));
       reader_->Skip(1);
@@ -1723,7 +1734,7 @@ class SnappyDecompressor {
           literal_length -= avail;
           reader_->Skip(peeked_);
           size_t n;
-          ip = reader_->Peek(&n);
+          ip = PeekAvailable(&n);
           avail = n;
           peeked_ = avail;
           if (avail == 0) goto exit;
@@ -1796,7 +1807,7 @@ bool SnappyDecompressor::RefillTag() {
     // Fetch a new fragment from the reader
     reader_->Skip(peeked_);  // All peeked bytes are used up
     size_t n;
-    ip = reader_->Peek(&n);
+    ip = PeekAvailable(&n);
     peeked_ = n;
     eof_ = (n == 0);
     if (eof_) return false;
@@ -1827,7 +1838,7 @@ bool SnappyDecompressor::RefillTag() {
     peeked_ = 0;
     while (nbuf < needed) {
       size_t length;
-      const char* src = reader_->Peek(&length);
+      const char* src = PeekAvailable(&length);
       if (length == 0) return false;
       uint64_t to_add = std::min<uint64_t>(needed - nbuf, length);
       std::memcpy(scratch_ + nbuf, src, to_add);
