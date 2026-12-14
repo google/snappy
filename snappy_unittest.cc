@@ -712,6 +712,50 @@ TEST(Snappy, RefusesInputLongerThanTheFormatCanExpress) {
 
 #endif  // SIZE_MAX > 0xFFFFFFFFu
 
+// A view on a prefix of a larger buffer, which is the case Source::Peek()'s
+// contract describes when it allows the peeked region to be longer than
+// Available().
+class PrefixSource : public Source {
+ public:
+  PrefixSource(const char* data, size_t available, size_t peekable)
+      : data_(data), available_(available), peekable_(peekable) {}
+  size_t Available() const override { return available_; }
+  const char* Peek(size_t* len) override {
+    *len = peekable_;
+    return data_;
+  }
+  // Skip() requires n <= Available(). A reader that asks for more still moves
+  // the cursor, so saturate the counts here rather than wrap them.
+  void Skip(size_t n) override {
+    data_ += n;
+    available_ -= std::min(n, available_);
+    peekable_ -= std::min(n, peekable_);
+  }
+
+ private:
+  const char* data_;
+  size_t available_;
+  size_t peekable_;
+};
+
+// A stream that is truncated at the end of what the source makes available is
+// still truncated, even when the bytes that follow it in the same buffer can
+// be peeked at.
+TEST(Snappy, StopsAtSourceAvailable) {
+  std::string stream;
+  Varint::Append32(&stream, 10);
+  stream.push_back('\x24');  // Literal, length 10.
+  stream.append("AAAAA");   // Only five of its ten bytes.
+  const size_t stream_size = stream.size();
+
+  const std::string buffer = stream + "BBBBB";
+  PrefixSource source(buffer.data(), stream_size, buffer.size());
+
+  std::string uncompressed(10, '\0');
+  EXPECT_FALSE(RawUncompress(&source, string_as_array(&uncompressed)));
+  EXPECT_EQ(std::string::npos, uncompressed.find('B'));
+}
+
 TEST(Snappy, FourByteOffset) {
   // The new compressor cannot generate four-byte offsets since
   // it chops up the input into 32KB pieces.  So we hand-emit the
