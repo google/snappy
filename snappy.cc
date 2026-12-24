@@ -2528,7 +2528,17 @@ size_t CompressFromIOVec(const struct iovec* iov, size_t iov_cnt,
   // Compute the number of bytes to be compressed.
   size_t uncompressed_length = 0;
   for (size_t i = 0; i < iov_cnt; ++i) {
+    if (uncompressed_length + iov[i].iov_len < uncompressed_length) {
+      compressed->clear();
+      return 0;
+    }
     uncompressed_length += iov[i].iov_len;
+  }
+  // The stream format encodes the uncompressed length as a 32-bit varint.
+  if (static_cast<uint64_t>(uncompressed_length) >
+      std::numeric_limits<uint32_t>::max()) {
+    compressed->clear();
+    return 0;
   }
 
   // Pre-grow the buffer to the max length of the compressed output.
