@@ -2235,7 +2235,10 @@ class SnappyIOVecWriter {
       if (from_iov != curr_iov_) {
         const size_t to_copy =
             std::min(from_iov->iov_len - from_iov_offset, len);
-        AppendNoCheck(GetIOVecPointer(from_iov, from_iov_offset), to_copy);
+        if (!AppendNoCheck(GetIOVecPointer(from_iov, from_iov_offset),
+                           to_copy)) {
+          return false;
+        }
         len -= to_copy;
         if (len > 0) {
           ++from_iov;
