@@ -878,6 +878,50 @@ TEST(Snappy, IOVecCopyOverflow) {
   }
 }
 
+TEST(Snappy, IOVecCopyOverflowStopsImmediately) {
+  static const int kLengths[] = { 5, 4 };
+
+  struct iovec iov[ARRAYSIZE(kLengths)];
+  for (int i = 0; i < ARRAYSIZE(kLengths); ++i) {
+    iov[i].iov_base = new char[kLengths[i]];
+    iov[i].iov_len = kLengths[i];
+  }
+
+  std::string compressed;
+  Varint::Append32(&compressed, 15);
+  AppendLiteral(&compressed, "12345");
+  AppendCopy(&compressed, 5, 5);
+  AppendLiteral(&compressed, "abcde");
+
+  class CountingSource : public snappy::Source {
+   public:
+    CountingSource(const char* data, size_t len)
+        : data_(data), len_(len), pos_(0) {}
+    size_t Available() const override { return len_ - pos_; }
+    const char* Peek(size_t* len) override {
+      *len = std::min<size_t>(1, len_ - pos_);
+      return data_ + pos_;
+    }
+    void Skip(size_t n) override { pos_ += n; }
+    size_t consumed() const { return pos_; }
+
+   private:
+    const char* data_;
+    size_t len_;
+    size_t pos_;
+  };
+
+  CountingSource source(compressed.data(), compressed.size());
+  CHECK(!snappy::RawUncompressToIOVec(&source, iov, ARRAYSIZE(iov)));
+  // Header (1) + literal "12345" (6) + copy-1 (2) = 9 bytes; trailing literal
+  // tag and payload (6 bytes) must not be read.
+  CHECK_EQ(source.consumed(), 9u);
+
+  for (int i = 0; i < ARRAYSIZE(kLengths); ++i) {
+    delete[] reinterpret_cast<char *>(iov[i].iov_base);
+  }
+}
+
 bool CheckUncompressedLength(const std::string& compressed, size_t* ulength) {
   const bool result1 = snappy::GetUncompressedLength(compressed.data(),
                                                      compressed.size(),
