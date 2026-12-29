@@ -328,20 +328,16 @@ TEST(CorruptedTest, VerifyCorrupted) {
   CHECK(!IsValidCompressedBuffer(dest));
   CHECK(!Uncompress(dest, &uncmp));
 
-  if (sizeof(void *) == 4) {
+  {
     // Another security check; check a crazy big length can't DoS us with an
-    // over-allocation.
-    // Currently this is done only for 32-bit builds.  On 64-bit builds,
-    // where 3 GB might be an acceptable allocation size, Uncompress()
-    // attempts to decompress, and sometimes causes the test to run out of
-    // memory.
+    // over-allocation. The payload here is far too small to produce the
+    // declared output (the format expands at most 64/3), so Uncompress()
+    // rejects it before allocating, on 32-bit and 64-bit builds alike.
     dest[0] = dest[1] = dest[2] = dest[3] = '\xff';
     // This decodes to a really large size, i.e., about 3 GB.
     dest[4] = 'k';
     CHECK(!IsValidCompressedBuffer(dest));
     CHECK(!Uncompress(dest, &uncmp));
-  } else {
-    LOG(WARNING) << "Crazy decompression lengths not checked on 64-bit build";
   }
 
   // This decodes to about 2 MB; much smaller, but should still fail.
@@ -366,6 +362,46 @@ TEST(CorruptedTest, VerifyCorrupted) {
     CHECK(!IsValidCompressedBuffer(data));
     CHECK(!Uncompress(data, &uncmp));
   }
+}
+
+// A declared length that the payload cannot possibly produce (the format
+// expands at most 64 bytes per 3 payload bytes, via COPY_2) must be
+// rejected before Uncompress() sizes its output string from the header.
+TEST(SnappyCorruption, DeclaredLengthExceedsPayloadCapacity) {
+  // 5-byte varint declaring 1 GiB, with no payload at all.
+  const std::string huge("\x80\x80\x80\x80\x04", 5);
+  std::string uncmp = "sentinel";
+  CHECK(!Uncompress(huge, &uncmp));
+  // Rejected before the resize: the output string is untouched. (Compare
+  // sizes, not contents, so a regression does not dump a huge string.)
+  CHECK_EQ(uncmp.size(), 8);
+
+  // Boundary: 3 payload bytes can produce at most 64 output bytes.
+  // Declaring 65 is impossible and must not resize the output either.
+  std::string over("\x41\x01\x00\x00", 4);  // varint 65 + 3 payload bytes
+  uncmp = "sentinel";
+  CHECK(!Uncompress(over, &uncmp));
+  CHECK_EQ(uncmp.size(), 8);
+
+  // The densest valid stream still decompresses: a 1-byte literal followed
+  // by COPY_2 elements expanding 3 bytes to 64 each.
+  std::string dense;
+  dense.push_back(static_cast<char>(0x81));  // varint 641 = 0x81 0x05
+  dense.push_back(static_cast<char>(0x05));
+  dense.push_back(0);                               // literal tag, len 1
+  dense.push_back('A');
+  for (int i = 0; i < 10; ++i) {
+    dense.push_back(static_cast<char>(2 | (63 << 2)));  // COPY_2, len 64
+    dense.push_back(1);                                 // offset 1 (LE)
+    dense.push_back(0);
+  }
+  CHECK(Uncompress(dense, &uncmp));
+  CHECK_EQ(uncmp, std::string(641, 'A'));
+
+  // Empty stream (declared length 0, no payload) remains valid.
+  const std::string empty("\x00", 1);
+  CHECK(Uncompress(empty, &uncmp));
+  CHECK(uncmp.empty());
 }
 
 // Helper routines to construct arbitrary compressed strings.

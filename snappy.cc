@@ -2389,8 +2389,26 @@ bool RawUncompress(Source* compressed, char* uncompressed) {
 
 bool Uncompress(const char* compressed, size_t compressed_length,
                 std::string* uncompressed) {
-  size_t ulength;
-  if (!GetUncompressedLength(compressed, compressed_length, &ulength)) {
+  uint32_t ulength32;
+  const char* payload = Varint::Parse32WithLimit(
+      compressed, compressed + compressed_length, &ulength32);
+  if (payload == NULL) {
+    return false;
+  }
+  const size_t ulength = ulength32;
+  // The densest element in the format is a COPY_2, which expands 3 bytes
+  // of payload to 64 bytes of output; every other element expands less.
+  // A declared length above 64/3 of the payload size therefore cannot
+  // come from a valid stream, so reject it before allocating. Without
+  // this, a few crafted bytes declaring a multi-GB length force a
+  // matching allocation (and value-initialization) in the resize below,
+  // or escape as std::bad_alloc under a memory limit, even though the
+  // payload that would have to produce that output is absent.
+  const size_t payload_size =
+      compressed_length - static_cast<size_t>(payload - compressed);
+  if (payload_size <= std::numeric_limits<uint32_t>::max() &&
+      ulength > static_cast<size_t>(
+                    (static_cast<uint64_t>(payload_size) * 64) / 3)) {
     return false;
   }
   // On 32-bit builds: max_size() < kuint32max.  Check for that instead
