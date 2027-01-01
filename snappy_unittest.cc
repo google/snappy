@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <random>
 #include <string>
 #include <utility>
@@ -708,6 +709,18 @@ TEST(Snappy, RefusesInputLongerThanTheFormatCanExpress) {
   CountingSink accepted;
   EXPECT_GT(Compress(&largest, &accepted), 0u);
   EXPECT_EQ(0xFFFFFFFFu, DeclaredLength(accepted.head_));
+}
+
+TEST(Snappy, CompressStringRefusesOversizedInputWithoutAllocating) {
+  std::string compressed = "existing";
+  const size_t too_big = static_cast<size_t>(uint64_t{1} << 32);
+  EXPECT_EQ(0u, Compress(nullptr, too_big, &compressed));
+  EXPECT_TRUE(compressed.empty());
+
+  compressed = "existing";
+  EXPECT_EQ(0u, Compress(nullptr, std::numeric_limits<size_t>::max(),
+                         &compressed));
+  EXPECT_TRUE(compressed.empty());
 }
 
 #endif  // SIZE_MAX > 0xFFFFFFFFu
