@@ -2508,6 +2508,15 @@ size_t Compress(const char* input, size_t input_length,
 
 size_t Compress(const char* input, size_t input_length, std::string* compressed,
                 CompressionOptions options) {
+  // The uncompressed length is a 32-bit varint in the stream format. Reject
+  // oversized inputs before calling MaxCompressedLength() to avoid allocating
+  // gigabytes or throwing std::length_error/std::bad_alloc.
+  if (static_cast<uint64_t>(input_length) >
+      std::numeric_limits<uint32_t>::max()) {
+    compressed->clear();
+    return 0;
+  }
+
   // Pre-grow the buffer to the max length of the compressed output
   STLStringResizeUninitialized(compressed, MaxCompressedLength(input_length));
 
